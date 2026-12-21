@@ -49,7 +49,7 @@ const useCartStore = create<CartStoreStateType & CartStoreActionsType>()(
     }),
     {
       name: "cart",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {
           state.hasHydrated = true;

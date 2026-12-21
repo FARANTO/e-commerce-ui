@@ -20,6 +20,7 @@ const Filter = () => {
         name="sort"
         id="sort"
         className="ring-1 ring-gray-200 shadow-md p-1 rounded-sm"
+        value={searchParams.get("sort") ?? "newest"}
         onChange={(e) => handleFilter(e.target.value)}
       >
         <option value="newest">Newest</option>

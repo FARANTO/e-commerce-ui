@@ -1,14 +1,12 @@
+import { Suspense } from "react";
 import ProductList from "@/components/ProductList";
 
-const ProductsPage = async ({
-  searchParams,
-}: {
-  searchParams: Promise<{ category: string }>;
-}) => {
-  const category = (await searchParams).category;
+const ProductsPage = () => {
   return (
     <div className="">
-      <ProductList category={category} params="products"/>
+      <Suspense fallback={<p className="py-12 text-center">Loading products...</p>}>
+        <ProductList params="products" />
+      </Suspense>
     </div>
   );
 };

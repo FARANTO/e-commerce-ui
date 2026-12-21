@@ -1,35 +1,28 @@
 import ProductInteraction from "@/components/ProductInteraction";
+import { apiRequest, ApiError } from "@/lib/api";
 import { ProductType } from "@/types";
 import Image from "next/image";
+import { notFound } from "next/navigation";
 
-// TEMPORARY
-const product: ProductType = {
-  id: 1,
-  name: "Adidas CoreFit T-Shirt",
-  shortDescription:
-    "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-  description:
-    "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-  price: 59.9,
-  sizes: ["xs", "s", "m", "l", "xl"],
-  colors: ["gray", "purple", "green"],
-  images: {
-    gray: "/products/1g.png",
-    purple: "/products/1p.png",
-    green: "/products/1gr.png",
-  },
+const getProduct = async (id: string) => {
+  try {
+    return await apiRequest<ProductType>(`/products/${encodeURIComponent(id)}`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) notFound();
+    throw error;
+  }
 };
 
 export const generateMetadata = async ({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) => {
-  // TODO:get the product from db
-  // TEMPORARY
+  const { id } = await params;
+  const product = await getProduct(id);
   return {
     title: product.name,
-    describe: product.description,
+    description: product.description,
   };
 };
 
@@ -40,10 +33,14 @@ const ProductPage = async ({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ color: string; size: string }>;
 }) => {
-  const { size, color } = await searchParams;
-
-  const selectedSize = size || (product.sizes[0] as string);
-  const selectedColor = color || (product.colors[0] as string);
+  const [{ id }, search] = await Promise.all([params, searchParams]);
+  const product = await getProduct(id);
+  const selectedSize = product.sizes.includes(search.size)
+    ? search.size
+    : product.sizes[0];
+  const selectedColor = product.colors.includes(search.color)
+    ? search.color
+    : product.colors[0];
   return (
     <div className="flex flex-col gap-4 lg:flex-row md:gap-12 mt-12">
       {/* IMAGE */}

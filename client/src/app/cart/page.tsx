@@ -2,11 +2,13 @@
 
 import PaymentForm from "@/components/PaymentForm";
 import ShippingForm from "@/components/ShippingForm";
+import { apiRequest, ApiError } from "@/lib/api";
 import useCartStore from "@/stores/cartStore";
-import { CartItemsType, ShippingFormInputs } from "@/types";
+import { ShippingFormInputs } from "@/types";
 import { ArrowRight, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { useState } from "react";
 
 const steps = [
@@ -24,71 +26,68 @@ const steps = [
   },
 ];
 
-// TEMPORARY
-// const cartItems: CartItemsType = [
-//   {
-//     id: 1,
-//     name: "Adidas CoreFit T-Shirt",
-//     shortDescription:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     description:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     price: 39.9,
-//     sizes: ["s", "m", "l", "xl", "xxl"],
-//     colors: ["gray", "purple", "green"],
-//     images: {
-//       gray: "/products/1g.png",
-//       purple: "/products/1p.png",
-//       green: "/products/1gr.png",
-//     },
-//     quantity: 1,
-//     selectedSize: "m",
-//     selectedColor: "gray",
-//   },
-//   {
-//     id: 2,
-//     name: "Puma Ultra Warm Zip",
-//     shortDescription:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     description:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     price: 59.9,
-//     sizes: ["s", "m", "l", "xl"],
-//     colors: ["gray", "green"],
-//     images: { gray: "/products/2g.png", green: "/products/2gr.png" },
-//     quantity: 1,
-//     selectedSize: "l",
-//     selectedColor: "gray",
-//   },
-//   {
-//     id: 3,
-//     name: "Nike Air Essentials Pullover",
-//     shortDescription:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     description:
-//       "Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit. Lorem ipsum dolor sit amet consect adipisicing elit lorem ipsum dolor sit.",
-//     price: 69.9,
-//     sizes: ["s", "m", "l"],
-//     colors: ["green", "blue", "black"],
-//     images: {
-//       green: "/products/3gr.png",
-//       blue: "/products/3b.png",
-//       black: "/products/3bl.png",
-//     },
-//     quantity: 1,
-//     selectedSize: "l",
-//     selectedColor: "black",
-//   },
-// ];
-
-const CartPage = () => {
+const CartPageContent = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [shippingForm, setShippingForm] = useState<ShippingFormInputs>();
+  const [continueError, setContinueError] = useState("");
+  const [isCheckingSession, setIsCheckingSession] = useState(false);
 
   const activeStep = parseInt(searchParams.get("step") || "1");
+  const orderId = searchParams.get("orderId");
 
   const { cart, removeFromCart } = useCartStore();
+  const subtotal = cart.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0
+  );
+  const discount = subtotal * 0.1;
+  const shippingFee = cart.length > 0 ? 10 : 0;
+  const total = subtotal - discount + shippingFee;
+
+  const continueToShipping = async () => {
+    setContinueError("");
+    setIsCheckingSession(true);
+    try {
+      await apiRequest("/auth/me");
+      router.push("/cart?step=2", { scroll: false });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.push("/login?mode=login&returnTo=checkout");
+      } else {
+        setContinueError(
+          error instanceof Error
+            ? error.message
+            : "Could not verify your customer account."
+        );
+      }
+    } finally {
+      setIsCheckingSession(false);
+    }
+  };
+
+  if (activeStep === 4 && orderId) {
+    return (
+      <div className="mx-auto mt-16 max-w-xl rounded-xl border border-gray-200 p-8 text-center shadow-lg">
+        <h1 className="text-2xl font-semibold">Order placed</h1>
+        <p className="mt-3 text-sm text-gray-600">
+          Your demo order is pending. Order reference:{" "}
+          <span className="font-medium text-gray-900">{orderId}</span>
+        </p>
+        <p className="mt-2 text-sm text-gray-500">
+          An administrator can now find this order and customer in the admin
+          dashboard.
+        </p>
+        <button
+          type="button"
+          onClick={() => router.push("/")}
+          className="mt-6 rounded-lg bg-gray-800 px-5 py-2 text-sm text-white hover:bg-gray-900"
+        >
+          Continue shopping
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-8 items-center justify-center mt-12">
       {/* TITLE */}
@@ -124,7 +123,11 @@ const CartPage = () => {
         {/* STEPS */}
         <div className="w-full lg:w-7/12 shadow-lg border-1 border-gray-100 p-8 rounded-lg flex flex-col gap-8">
           {activeStep === 1 ? (
-            cart.map((item) => (
+            cart.length === 0 ? (
+              <p className="text-sm text-gray-500">
+                Your cart is empty. Browse the store to add products.
+              </p>
+            ) : cart.map((item) => (
               // SINGLE CART ITEM
               <div
                 className="flex items-center justify-between"
@@ -170,7 +173,7 @@ const CartPage = () => {
           ) : activeStep === 2 ? (
             <ShippingForm setShippingForm={setShippingForm} />
           ) : activeStep === 3 && shippingForm ? (
-            <PaymentForm />
+            <PaymentForm shipping={shippingForm} />
           ) : (
             <p className="text-sm text-gray-500">
               Please fill in the shipping form to continue.
@@ -183,45 +186,49 @@ const CartPage = () => {
           <div className="flex flex-col gap-4">
             <div className="flex justify-between text-sm">
               <p className="text-gray-500">Subtotal</p>
-              <p className="font-medium">
-                $
-                {cart
-                  .reduce((acc, item) => acc + item.price * item.quantity, 0)
-                  .toFixed(2)}
-              </p>
+              <p className="font-medium">${subtotal.toFixed(2)}</p>
             </div>
             <div className="flex justify-between text-sm">
               <p className="text-gray-500">Discount(10%)</p>
-              <p className="font-medium">$ 10</p>
+              <p className="font-medium">-${discount.toFixed(2)}</p>
             </div>
             <div className="flex justify-between text-sm">
               <p className="text-gray-500">Shipping Fee</p>
-              <p className="font-medium">$10</p>
+              <p className="font-medium">${shippingFee.toFixed(2)}</p>
             </div>
             <hr className="border-gray-200" />
             <div className="flex justify-between">
               <p className="text-gray-800 font-semibold">Total</p>
-              <p className="font-medium">
-                $
-                {cart
-                  .reduce((acc, item) => acc + item.price * item.quantity, 0)
-                  .toFixed(2)}
-              </p>
+              <p className="font-medium">${total.toFixed(2)}</p>
             </div>
           </div>
           {activeStep === 1 && (
-            <button
-              onClick={() => router.push("/cart?step=2", { scroll: false })}
-              className="w-full bg-gray-800 hover:bg-gray-900 transition-all duration-300 text-white p-2 rounded-lg cursor-pointer flex items-center justify-center gap-2"
-            >
-              Continue
-              <ArrowRight className="w-3 h-3" />
-            </button>
+            <>
+              {continueError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {continueError}
+                </p>
+              )}
+              <button
+                onClick={continueToShipping}
+                disabled={cart.length === 0 || isCheckingSession}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-gray-800 p-2 text-white transition-all duration-300 hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isCheckingSession ? "Checking account..." : "Continue"}
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </>
           )}
         </div>
       </div>
     </div>
   );
 };
+
+const CartPage = () => (
+  <Suspense fallback={<p className="mt-12 text-center text-sm text-gray-500">Loading cart...</p>}>
+    <CartPageContent />
+  </Suspense>
+);
 
 export default CartPage;
