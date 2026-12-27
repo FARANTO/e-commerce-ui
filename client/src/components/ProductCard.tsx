@@ -54,8 +54,13 @@ const ProductCard = ({ product }: { product: ProductType }) => {
       </Link>
       {/* PRODUCT DETAIL */}
       <div className="flex flex-col gap-4 p-4">
-        <h1 className="font-medium">{product.name}</h1>
-        <p className="text-sm text-gray-500">{product.shortDescription}</p>
+        <Link
+          href={`/products/${encodeURIComponent(String(product.id))}`}
+          className="group"
+        >
+          <h2 className="font-medium group-hover:underline">{product.name}</h2>
+          <p className="text-sm text-gray-500">{product.shortDescription}</p>
+        </Link>
         {/* PRODUCT TYPES */}
         <div className="flex items-center gap-4 text-xs">
           {/* SIZES */}

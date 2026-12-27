@@ -3,13 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import SearchBar from "./SearchBar";
-import { Bell, Home } from "lucide-react";
+import { Home, PackageSearch } from "lucide-react";
 import ShoppingCartIcon from "./ShoppingCartIcon";
 import { useEffect, useState } from "react";
 import { apiRequest, ApiError } from "@/lib/api";
 
 type AuthUser = {
-  email: string;
+  fullName: string;
   role: "customer" | "admin";
 };
 
@@ -17,19 +17,25 @@ const Navbar = () => {
   const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    apiRequest<{ user: AuthUser }>("/auth/me")
-      .then(({ user: currentUser }) => setUser(currentUser))
-      .catch((error: unknown) => {
-        if (!(error instanceof ApiError && error.status === 401)) {
-          console.error("Could not check the current sign-in session.", error);
-        }
-      });
+    const loadUser = () => {
+      apiRequest<{ user: AuthUser }>("/auth/me")
+        .then(({ user: currentUser }) => setUser(currentUser))
+        .catch((error: unknown) => {
+          if (!(error instanceof ApiError && error.status === 401)) {
+            console.error("Could not check the current sign-in session.", error);
+          }
+        });
+    };
+    loadUser();
+    window.addEventListener("profile-updated", loadUser);
+    return () => window.removeEventListener("profile-updated", loadUser);
   }, []);
 
   const signOut = async () => {
     try {
       await apiRequest<void>("/auth/logout", { method: "POST" });
       setUser(null);
+      window.location.assign("/");
     } catch (error) {
       console.error("Could not sign out.", error);
     }
@@ -56,19 +62,24 @@ const Navbar = () => {
         <Link href="/">
           <Home className="w-4 h-4 text-gray-600"/>
         </Link>
-        <Bell className="w-4 h-4 text-gray-600"/>
+        {user && (
+          <Link
+            href="/orders"
+            aria-label="Track orders"
+            title="Track orders"
+          >
+            <PackageSearch className="h-4 w-4 text-gray-600" />
+          </Link>
+        )}
         <ShoppingCartIcon/>
         {user ? (
           <div className="flex items-center gap-3 text-sm">
-            {user.role === "admin" && (
-              <a
-                href={process.env.NEXT_PUBLIC_ADMIN_URL ?? "http://localhost:3001"}
-                className="text-gray-700 hover:text-black"
-              >
-                Admin
-              </a>
-            )}
-            <span className="hidden text-gray-500 md:inline">{user.email}</span>
+            <Link
+              href="/profile"
+              className="text-gray-500 hover:text-gray-900"
+            >
+              {user.fullName || "Your profile"}
+            </Link>
             <button type="button" onClick={signOut} className="hover:underline">
               Sign out
             </button>

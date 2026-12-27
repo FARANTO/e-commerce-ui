@@ -61,8 +61,8 @@ const LoginPage = () => {
         }
       );
 
-      if (user.role === "admin") {
-        window.location.assign("/admin");
+      if (user.role === "admin" || mode === "create") {
+        window.location.assign("/profile");
         return;
       }
 

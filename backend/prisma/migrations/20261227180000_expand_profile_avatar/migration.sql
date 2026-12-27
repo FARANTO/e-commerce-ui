@@ -1,0 +1,2 @@
+ALTER TABLE `User`
+    MODIFY `avatar` LONGTEXT NOT NULL;

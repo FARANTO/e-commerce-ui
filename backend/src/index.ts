@@ -200,14 +200,6 @@ const authenticate: RequestHandler = async (request, response, next) => {
   }
 };
 
-const requireCustomer: RequestHandler = (request, response, next) => {
-  if (request.user?.role !== "customer") {
-    response.status(403).json({ error: "A customer account is required." });
-    return;
-  }
-  next();
-};
-
 const requireAdmin: RequestHandler = (request, response, next) => {
   if (request.user?.role !== "admin") {
     response.status(403).json({ error: "Administrator access is required." });
@@ -256,6 +248,33 @@ const userUpdateSchema = z.object({
   city: z.string().max(100).optional(),
   status: z.enum(["active", "inactive"]).optional(),
 });
+const profileUpdateSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(100).optional(),
+    email: emailSchema.optional(),
+    phone: z.string().max(40).optional(),
+    address: z.string().max(200).optional(),
+    city: z.string().max(100).optional(),
+    avatar: z
+      .string()
+      .max(1_500_000)
+      .regex(
+        /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/,
+        "Choose a valid PNG, JPEG, or WebP image."
+      )
+      .optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+    newPassword: z.string().min(8).max(128).optional(),
+  })
+  .superRefine((profile, context) => {
+    if (Boolean(profile.currentPassword) !== Boolean(profile.newPassword)) {
+      context.addIssue({
+        code: "custom",
+        path: profile.currentPassword ? ["newPassword"] : ["currentPassword"],
+        message: "Enter both your current and new password to change it.",
+      });
+    }
+  });
 const checkoutSchema = z.object({
   shipping: z.object({
     name: z.string().trim().min(1).max(100),
@@ -318,6 +337,7 @@ app.post("/api/auth/register", async (request, response, next) => {
       data: {
         email: input.email,
         passwordHash: await hashPassword(input.password),
+        avatar: "/users/1.png",
       },
     });
     const mappedUser = mapUser(user);
@@ -359,6 +379,43 @@ app.get("/api/auth/me", authenticate, (request, response) => {
 app.post("/api/auth/logout", async (request, response) => {
   await destroySession(request, response);
   response.status(204).end();
+});
+
+app.patch("/api/profile", authenticate, async (request, response, next) => {
+  const input = parseBody(profileUpdateSchema, request, response);
+  if (!input) return;
+
+  const user = request.user!;
+  if (input.currentPassword && input.newPassword) {
+    if (
+      !user.passwordHash ||
+      !(await verifyPassword(input.currentPassword, user.passwordHash))
+    ) {
+      response.status(400).json({ error: "Current password is incorrect." });
+      return;
+    }
+  }
+
+  const { currentPassword: _currentPassword, newPassword, ...profile } = input;
+  try {
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        ...profile,
+        ...(newPassword ? { passwordHash: await hashPassword(newPassword) } : {}),
+      },
+    });
+    response.json({ user: publicUser(mapUser(updatedUser)) });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      response.status(409).json({ error: "This email is already registered." });
+      return;
+    }
+    next(error);
+  }
 });
 
 app.get("/api/categories", async (_request, response) => {
@@ -427,7 +484,6 @@ app.get("/api/products/:id", async (request, response) => {
 app.post(
   "/api/orders",
   authenticate,
-  requireCustomer,
   async (request, response) => {
     const input = parseBody(checkoutSchema, request, response);
     if (!input) return;
@@ -570,7 +626,6 @@ app.post(
 app.get(
   "/api/orders/mine",
   authenticate,
-  requireCustomer,
   async (request, response) => {
     const records = await prisma.order.findMany({
       where: { userId: request.user!.id },
@@ -578,6 +633,84 @@ app.get(
       orderBy: { createdAt: "desc" },
     });
     response.json(records.map(mapOrder));
+  }
+);
+
+app.post(
+  "/api/orders/:id/cancel",
+  authenticate,
+  async (request, response) => {
+    const id = pathId(request);
+    if (!id) {
+      response.status(404).json({ error: "Order not found." });
+      return;
+    }
+
+    try {
+      const order = await prisma.$transaction(async (transaction) => {
+        const existing = await transaction.order.findFirst({
+          where: { id, userId: request.user!.id },
+          select: { id: true, status: true },
+        });
+        if (!existing) throw new HttpError(404, "Order not found.");
+        if (
+          existing.status !== "pending" &&
+          existing.status !== "processing"
+        ) {
+          throw new HttpError(
+            409,
+            "Only pending or processing orders can be cancelled."
+          );
+        }
+
+        const cancellation = await transaction.order.updateMany({
+          where: {
+            id,
+            userId: request.user!.id,
+            status: { in: ["pending", "processing"] },
+          },
+          data: { status: "cancelled" },
+        });
+        if (cancellation.count !== 1) {
+          throw new HttpError(
+            409,
+            "The order status changed. Refresh your orders and try again."
+          );
+        }
+
+        const orderItems = await transaction.orderItem.findMany({
+          where: { orderId: id },
+          select: { variantId: true, quantity: true },
+        });
+        const quantitiesByVariant = new Map<string, number>();
+        for (const item of orderItems) {
+          if (item.variantId) {
+            quantitiesByVariant.set(
+              item.variantId,
+              (quantitiesByVariant.get(item.variantId) ?? 0) + item.quantity
+            );
+          }
+        }
+        for (const [variantId, quantity] of quantitiesByVariant) {
+          await transaction.productVariant.updateMany({
+            where: { id: variantId },
+            data: { stock: { increment: quantity } },
+          });
+        }
+
+        return transaction.order.findUniqueOrThrow({
+          where: { id },
+          include: { items: true },
+        });
+      });
+      response.json({ order: mapOrder(order) });
+    } catch (error) {
+      if (error instanceof HttpError) {
+        response.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
   }
 );
 
@@ -879,6 +1012,7 @@ app.post(
             ? await hashPassword(input.password)
             : null,
           fullName: input.fullName,
+          avatar: "/users/1.png",
           phone: input.phone,
           address: input.address,
           city: input.city,

@@ -30,6 +30,8 @@ const CartPageContent = () => {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [shippingForm, setShippingForm] = useState<ShippingFormInputs>();
+  const [shippingDefaults, setShippingDefaults] =
+    useState<Partial<ShippingFormInputs>>();
   const [continueError, setContinueError] = useState("");
   const [isCheckingSession, setIsCheckingSession] = useState(false);
 
@@ -49,11 +51,26 @@ const CartPageContent = () => {
     setContinueError("");
     setIsCheckingSession(true);
     try {
-      await apiRequest("/auth/me");
+      const { user } = await apiRequest<{
+        user: {
+          fullName: string;
+          email: string;
+          phone: string;
+          address: string;
+          city: string;
+        };
+      }>("/auth/me");
+      setShippingDefaults({
+        name: user.fullName,
+        email: user.email,
+        phone: user.phone,
+        address: user.address,
+        city: user.city,
+      });
       router.push("/cart?step=2", { scroll: false });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.push("/login?mode=login&returnTo=checkout");
+        setContinueError("Please sign in before continuing to checkout.");
       } else {
         setContinueError(
           error instanceof Error
@@ -171,7 +188,10 @@ const CartPageContent = () => {
               </div>
             ))
           ) : activeStep === 2 ? (
-            <ShippingForm setShippingForm={setShippingForm} />
+            <ShippingForm
+              setShippingForm={setShippingForm}
+              defaultValues={shippingDefaults}
+            />
           ) : activeStep === 3 && shippingForm ? (
             <PaymentForm shipping={shippingForm} />
           ) : (

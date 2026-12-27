@@ -1,7 +1,6 @@
 "use client";
 
-import { LogOut, Moon, Settings, Sun, User } from "lucide-react";
-import Link from "next/link";
+import { LogOut, Moon, Sun, User } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import {
   DropdownMenu,
@@ -18,12 +17,15 @@ import { apiRequest } from "@/lib/api";
 
 const Navbar = () => {
   const { setTheme } = useTheme();
+  const storefrontUrl = (
+    process.env.NEXT_PUBLIC_STORE_URL ?? "http://localhost:3000"
+  ).replace(/\/+$/, "");
 
   const signOut = async () => {
     try {
       await apiRequest<void>("/auth/logout", { method: "POST" });
       window.location.replace(
-        `${process.env.NEXT_PUBLIC_STORE_URL ?? "http://localhost:3000"}/login`
+        process.env.NEXT_PUBLIC_STORE_URL ?? "http://localhost:3000"
       );
     } catch (error) {
       console.error("Could not sign out.", error);
@@ -39,7 +41,6 @@ const Navbar = () => {
       </Button> */}
       {/* RIGHT */}
       <div className="flex items-center gap-4">
-        <Link href="/">Dashboard</Link>
         {/* THEME MENU */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -72,13 +73,11 @@ const Navbar = () => {
           <DropdownMenuContent sideOffset={10}>
             <DropdownMenuLabel>My Account</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <User className="h-[1.2rem] w-[1.2rem] mr-2" />
-              Profile
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Settings className="h-[1.2rem] w-[1.2rem] mr-2" />
-              Settings
+            <DropdownMenuItem asChild>
+              <a href={`${storefrontUrl}/profile`}>
+                <User className="mr-2 h-[1.2rem] w-[1.2rem]" />
+                Profile
+              </a>
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={signOut}>
               <LogOut className="h-[1.2rem] w-[1.2rem] mr-2" />

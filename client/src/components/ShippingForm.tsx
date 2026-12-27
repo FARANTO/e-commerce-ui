@@ -6,8 +6,10 @@ import { SubmitHandler, useForm } from "react-hook-form";
 
 const ShippingForm = ({
   setShippingForm,
+  defaultValues,
 }: {
   setShippingForm: (data: ShippingFormInputs) => void;
+  defaultValues?: Partial<ShippingFormInputs>;
 }) => {
   const {
     register,
@@ -15,6 +17,7 @@ const ShippingForm = ({
     formState: { errors },
   } = useForm<ShippingFormInputs>({
     resolver: zodResolver(shippingFormSchema),
+    defaultValues,
   });
 
   const router = useRouter();
